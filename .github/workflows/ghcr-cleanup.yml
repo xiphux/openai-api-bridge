@@ -37,7 +37,7 @@ jobs:
       # Pinned to a full commit SHA, not a floating tag: this action has
       # destructive permissions (deletes registry packages), so a hijacked
       # tag could nuke images or exfiltrate the token. Bump deliberately.
-      - uses: dataaxiom/ghcr-cleanup-action@d52806a0dc70b430571a37da1fde39733ffd640f # v1.2.2
+      - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
         with:
           packages: openai-api-bridge
           # Releases + the rolling main tag are never touched, regardless
