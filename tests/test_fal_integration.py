@@ -1515,17 +1515,18 @@ def _stub_video_job(
 
 def _await_video(client: TestClient, job_id: str) -> dict[str, Any]:
     deadline = time.time() + 5.0
-    state: dict[str, Any] = {}
+    status = None
     while time.time() < deadline:
         r = client.get(f"/v1/videos/{job_id}", headers=HEADERS)
         assert r.status_code == 200
-        state = r.json()
-        if state["status"] == "completed":
+        state: dict[str, Any] = r.json()
+        status = state["status"]
+        if status == "completed":
             return state
-        if state["status"] == "failed":
+        if status == "failed":
             pytest.fail(f"video job failed: {state.get('error', {}).get('message')}")
         time.sleep(0.05)
-    pytest.fail(f"video job never completed (last status {state.get('status')})")
+    pytest.fail(f"video job never completed (last status {status})")
 
 
 @respx.mock
