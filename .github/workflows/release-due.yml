@@ -18,6 +18,6 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: xiphux/workflows/.github/workflows/release-due.yml@b97f0044332eda185504db2ac67e8335692e79da # v1.0.0
+    uses: xiphux/workflows/.github/workflows/release-due.yml@d6a874be8093380f7bf38b46f44b518fcc91a6b8 # v1.0.1
     with:
       kind: image
