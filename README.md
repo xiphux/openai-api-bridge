@@ -685,12 +685,12 @@ with its own native versions rather than the pinned Python ones.
 |---|---|
 | Lint + format + type-check | prek (ruff, file hygiene) and `mypy src tests` |
 | Tests | `pytest --cov`: fails on any warning, and below the branch-coverage floor in `pyproject.toml` |
-| Checks | the install-free checks, in one job since each takes seconds and Actions bills every job as at least a minute: `pip-audit` over the production (`--no-dev`) lock; actionlint, zizmor, hadolint, and `CHANGELOG.md`'s structure; gitleaks over the tested commit's history. Unlike the others it never skips when `gate` finds the content already passed, since an audit's answer changes as advisories are published |
+| Checks | the install-free checks, in one job since each takes seconds and Actions bills every job as at least a minute: `pip-audit` over the production (`--no-dev`) lock; actionlint, zizmor, hadolint, and `CHANGELOG.md`'s structure and its section for the current version; gitleaks over the tested commit's history. Unlike the others it never skips when `gate` finds the content already passed, since an audit's answer changes as advisories are published |
 | Docker image smoke | builds amd64 + arm64; boots amd64 and serves requests, including the OpenAI passthrough against a stub upstream over a real network (JSON, streaming, unreachable upstream); import-checks both from the image's own venv |
 
 Pushing a `v[0-9]+.[0-9]+.[0-9]+` tag publishes a GitHub release once that
-suite passes. The notes are the tag's section of [`CHANGELOG.md`](CHANGELOG.md), rendered by
-`scripts/release_notes.py`; a version with no section fails the release rather
+suite passes. The notes are the tag's section of [`CHANGELOG.md`](CHANGELOG.md), taken by
+the shared [`changelog`](https://github.com/xiphux/workflows#changelog) action; a version with no section fails the release rather
 than publishing an empty one.
 
 **A change anyone can notice — an endpoint, a payload field, a backend, a
@@ -707,7 +707,7 @@ direct commits to `main`, and v0.6.0's generated notes named its two Dependabot
 PRs and none of its other 42 commits. Building them from the commits instead
 describes how a release was built rather than what it delivered: v0.5.0 was 17
 separate `fal`-scoped commits for what a user experienced as one new backend.
-`scripts/release_notes.py <tag> --draft` still prints that grouping, as
+`scripts/draft_changelog.py` still prints that grouping, as
 scaffolding to condense by hand — never the entry itself.
 
 Renovate proposes GitHub Actions, `uv` and pre-commit hook updates, each release

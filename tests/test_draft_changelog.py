@@ -1,23 +1,12 @@
-"""The commit-subject grouping behind ``release_notes.py --draft``.
+"""The commit-subject grouping that a changelog entry is condensed from by hand.
 
-Named for the draft, not for release notes: what gets PUBLISHED comes from
-CHANGELOG.md and is covered by tests/test_changelog.py. The file kept its old
-name for one commit after the change that moved the notes onto the changelog,
-which left the obvious place to look when release notes come out wrong holding
-only the scaffolding path.
-
-What survives here is that scaffolding: given a tag range, group its commits by
-conventional-commit prefix so a changelog entry can be condensed from them by
-hand.
-
-It is still worth pinning. A miscategorised or dropped commit is invisible —
+It is worth pinning. A miscategorised or dropped commit is invisible —
 nothing else reports it — and a draft that quietly omits a feature is a
 changelog entry that quietly omits it too.
 """
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
@@ -25,10 +14,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-import release_notes as rn
-from release_notes import OTHER, classify, render_draft
-
-REPO = "xiphux/openai-api-bridge"
+import draft_changelog
+from draft_changelog import OTHER, classify, render_draft
 
 
 @pytest.mark.parametrize(
@@ -113,46 +100,38 @@ def test_draft_says_so_when_a_range_carries_nothing() -> None:
     assert "No commits found for this range." in body
 
 
-class TestDraftCommand:
-    """`main()`'s --draft path, which nothing covered before.
+class TestCommand:
+    """Run against a repository of its own, since CI's checkout has no tags."""
 
-    The cases above all call render_draft directly with literal commit lists,
-    so main() and subjects() were never exercised and --draft shipped broken
-    for the one thing it is for: drafting a version that is not tagged yet.
-    """
+    @pytest.fixture(autouse=True)
+    def repository(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(draft_changelog, "ROOT", tmp_path)
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+        for role in ("AUTHOR", "COMMITTER"):
+            monkeypatch.setenv(f"GIT_{role}_NAME", "t")
+            monkeypatch.setenv(f"GIT_{role}_EMAIL", "t@example.com")
+        draft_changelog.git("init", "-q")
+        for subject, tag in (("feat: one", "v0.1.0"), ("feat: two", "v0.2.0"), ("fix: three", "")):
+            draft_changelog.git("commit", "-q", "--allow-empty", "-m", subject)
+            if tag:
+                draft_changelog.git("tag", tag)
 
-    def test_drafting_an_untagged_version_reads_the_range_from_head(
-        self, capsys: pytest.CaptureFixture[str]
+    @pytest.mark.parametrize(
+        ("args", "span", "entry"),
+        [
+            ([], "v0.2.0..HEAD", "three"),
+            (["v0.2.0"], "v0.1.0..v0.2.0", "two"),
+            (["v0.1.0"], "v0.1.0", "one"),
+        ],
+    )
+    def test_covers_the_commits_since_the_release_before(
+        self, args: list[str], span: str, entry: str, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        # The docstring's own example. This raised `fatal: ambiguous argument`
-        # from git because previous..tag was handed over with tag not a ref.
-        assert rn.main(["v99.0.0", "--draft"]) == 0
+        assert draft_changelog.main(args) == 0
         out = capsys.readouterr().out
-        assert out.startswith("<!-- DRAFT")
+        assert f"DRAFT for {span}. " in out
+        assert [line for line in out.splitlines() if line.startswith("* ")] == [f"* {entry}"]
 
-        # The header names the span. With tags present that is `v0.7.0..HEAD`;
-        # in a tagless checkout -- CI's depth-1 clone among them -- `previous`
-        # is dropped and it is a bare `HEAD`. Asserting `"..HEAD."` pinned the
-        # first shape only, so this passed locally and failed on every CI run.
-        #
-        # What holds in both, and is what this test is named for: the range
-        # ENDS at HEAD, and the untagged v99.0.0 is never handed to git as a
-        # ref. The `previous..tag` spelling is pinned unconditionally by
-        # test_draft_names_the_range_it_covers, which passes literals.
-        match = re.search(r"DRAFT for (\S+?)\.\s", out)
-        assert match is not None, f"no DRAFT header in: {out[:80]!r}"
-        span = match.group(1)
-        assert span.endswith("HEAD")
-        assert "v99.0.0" not in span
-
-    def test_drafting_an_already_tagged_version_uses_that_tag(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        tags = rn.git("tag", "--list", "v[0-9]*.[0-9]*.[0-9]*").splitlines()
-        if not tags:
-            pytest.skip("no tags in this checkout (CI clones at depth 1)")
-        newest = tags[-1]
-        assert rn.main([newest, "--draft"]) == 0
-        out = capsys.readouterr().out
-        assert f"..{newest}." in out
-        assert "HEAD" not in out.splitlines()[0]
+    def test_says_why_it_cannot_read_a_tag(self, capsys: pytest.CaptureFixture[str]) -> None:
+        assert draft_changelog.main(["v9.9.9"]) == 1
+        assert "v9.9.9" in capsys.readouterr().err

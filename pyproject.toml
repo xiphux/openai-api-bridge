@@ -93,7 +93,7 @@ exclude-newer = "3 days"
 
 [tool.deptry]
 # scripts/ is not run against this project's environment: what remains there
-# (release_notes.py) is invoked with `uv run --no-project`, supplying its
+# (draft_changelog.py) is invoked with `uv run --no-project`, supplying its
 # dependencies at the call site on purpose. Scanning it would report that
 # deliberate arrangement as a missing dependency.
 #
@@ -168,6 +168,6 @@ plugins = ["pydantic.mypy"]
 # same strict bar as src/, so a double that drifts from the type it stands in
 # for fails here rather than passing against an interface the code lost.
 files = ["src", "tests"]
-# tests/test_release_draft.py imports scripts/release_notes.py off sys.path;
+# tests/test_draft_changelog.py imports scripts/draft_changelog.py off sys.path;
 # this is the same lookup, so the import is checked rather than unresolved.
 mypy_path = "scripts"

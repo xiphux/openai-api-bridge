@@ -20,7 +20,6 @@ goes red under `continue-on-error`, so a check of either shape would sail
 straight past that guarantee.
 """
 
-import re
 from pathlib import Path
 from typing import Any
 
@@ -169,33 +168,6 @@ def test_caller_grants_the_scope_the_gate_declares() -> None:
     assert load("docker.yml")["tests"]["permissions"]["actions"] == "read"
 
 
-class TestReleaseBodyPlatforms:
-    """The release body names the architectures the image is built for, and so
-    does docker.yml -- in two files, with nothing tying them together.
-
-    Adding or dropping a platform is exactly the change that edits the workflow
-    and forgets the prose, and the result is a published release telling people
-    to pull an architecture that was never built.
-    """
-
-    def test_the_rendered_body_names_every_platform_the_build_produces(self) -> None:
-        jobs: dict[str, Any] = yaml.safe_load((WORKFLOWS / "docker.yml").read_text())["jobs"]
-        platforms_line = next(
-            step["with"]["platforms"]
-            for step in jobs["build-and-push"]["steps"]
-            if isinstance(step.get("with"), dict) and "platforms" in step["with"]
-        )
-        built = sorted(p.strip() for p in platforms_line.split(","))
-        assert built
-
-        script = (Path(__file__).resolve().parents[1] / "scripts" / "release_notes.py").read_text()
-        line = re.search(r'"Multi-arch: (.+?)\.",', script)
-        assert line is not None, "the Multi-arch line in render()"
-        named = sorted(re.findall(r"`([^`]+)`", line.group(1)))
-
-        assert named == built
-
-
 class TestTagCheckBeforePush:
     """The tag check in docker.yml is the only thing standing between a bad tag
     and GHCR, and it is the one guard `gate` can never cover: gate inherits a
@@ -206,35 +178,21 @@ class TestTagCheckBeforePush:
     runs before anything reaches the registry.
     """
 
-    def _steps(self) -> list[dict[str, Any]]:
+    def _find(self, action: str) -> tuple[int, dict[str, Any]]:
         jobs: dict[str, Any] = yaml.safe_load((WORKFLOWS / "docker.yml").read_text())["jobs"]
         steps: list[dict[str, Any]] = jobs["build-and-push"]["steps"]
-        return steps
+        return next((i, s) for i, s in enumerate(steps) if action in (s.get("uses") or ""))
 
     def test_the_pushing_job_checks_the_tag(self) -> None:
-        steps = self._steps()
-        check = next(
-            (i for i, s in enumerate(steps) if "release_notes.py" in (s.get("run") or "")),
-            -1,
-        )
-        assert check > -1, "a step running release_notes.py in build-and-push"
-        assert "pyproject.toml" in steps[check]["run"], "it must also check the manifest version"
+        _, check = self._find("xiphux/workflows/changelog@")
+        assert check["if"] == "startsWith(github.ref, 'refs/tags/v')"
+        assert "continue-on-error" not in check
+        assert check["with"] == {"manifests": "pyproject.toml", "tag": "${{ github.ref_name }}"}
 
     def test_the_check_runs_before_the_push_and_the_login(self) -> None:
-        steps = self._steps()
-        check = next(i for i, s in enumerate(steps) if "release_notes.py" in (s.get("run") or ""))
-        push = next(
-            (i for i, s in enumerate(steps) if "build-push-action" in (s.get("uses") or "")),
-            -1,
-        )
-        login = next(
-            (i for i, s in enumerate(steps) if "login-action" in (s.get("uses") or "")),
-            -1,
-        )
-        assert push > -1
-        assert check < push
-        if login > -1:
-            assert check < login
+        check, _ = self._find("xiphux/workflows/changelog@")
+        assert check < self._find("docker/build-push-action")[0]
+        assert check < self._find("docker/login-action")[0]
 
 
 def test_the_image_is_tagged_only_once_it_has_been_tested() -> None:

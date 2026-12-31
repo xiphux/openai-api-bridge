@@ -204,7 +204,7 @@ unreviewed. Keep that in mind when touching CI:
 - **`CHANGELOG.md` is part of the change, not part of the release.** A commit
   that adds, changes or fixes something an operator or an API client can notice
   edits `## Unreleased` in the *same commit*. GitHub release notes are generated
-  from that file and nothing else (`scripts/release_notes.py`, run by
+  from that file and nothing else (the shared `changelog` action, in
   docker.yml), so an entry written later is an entry that was forgotten — and a
   version with no section fails the release outright.
 
@@ -249,6 +249,6 @@ unreviewed. Keep that in mind when touching CI:
   because the new section would be empty. That is deliberate. A release of
   dependency updates alone does have something to say: the line described above.
 
-  `python scripts/release_notes.py <tag> --draft` prints the range's commits
-  grouped by prefix. That is scaffolding to condense by hand, never the entry
+  `python scripts/draft_changelog.py` prints the commits since the last
+  release grouped by prefix. That is scaffolding to condense by hand, never the entry
   itself.

@@ -20,9 +20,8 @@ name: Build and publish container image
 on:
   push:
     branches: [main]
-    # Not `v*.*.*`, which also matches `v1.0.0-rc.1`. Prereleases are not
-    # supported (see scripts/release_notes.py), so such a tag could only start
-    # a run it can never finish.
+    # Not `v*.*.*`, which also matches `v1.0.0-rc.1`. This project has no
+    # prereleases, and create-release would publish one as the latest release.
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
 
@@ -74,26 +73,23 @@ jobs:
       # be tagged anything, so a tag check behind it is meaningless -- on a tag
       # whose commit already went green, every ci.yml job is skipped.
       #
-      # The unit tests cover the realistic slip (bumping pyproject.toml without
-      # renaming `## Unreleased`) because they run on the main push and assert
-      # against pyproject's version. What nothing covered is the tag and the
-      # manifest DISAGREEING -- tagging v0.7.1 while pyproject says 0.7.0. That
-      # passes every check, inherits a green run, and tagging below then moves
-      # `:latest` onto an image with no release to explain it.
+      # ci.yml's changelog step covers the realistic slip (bumping
+      # pyproject.toml without a section for the version) because it runs on the
+      # main push and reads pyproject's version. What nothing else covers is the
+      # tag and the manifest DISAGREEING -- tagging v0.7.1 while pyproject says
+      # 0.7.0. That passes every check, inherits a green run, and tagging below
+      # then moves `:latest` onto an image with no release to explain it.
+      #
+      # A section for the tag is not enough: force-moving an already-released tag
+      # onto a new commit would find that version's old section, and
+      # metadata-action's latest=auto would then drag `:latest` backwards onto it.
+      # So the action also wants the tag to be pyproject.toml's version.
       - name: The tag matches this commit and has a changelog section
         if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          # Forward: the tag names a version the changelog documents.
-          python3 scripts/release_notes.py "$TAG" > /dev/null
-          # Backward, which the forward check alone does not cover: the tag is
-          # the version this commit actually IS. Without it, force-moving an
-          # already-released tag onto a new commit finds that version's old
-          # section, passes, and metadata-action's latest=auto then drags
-          # `:latest` backwards onto it while the release body is rewritten.
-          version=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
-          test "v$version" = "$TAG"
+        uses: xiphux/workflows/changelog@7b5e8be282ec2decccb1ee660cb0175dab3c788d # v1.4.1
+        with:
+          manifests: pyproject.toml
+          tag: ${{ github.ref_name }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -184,18 +180,17 @@ jobs:
   # published rather than drafted: a draft is invisible to everyone but the maintainer, and
   # twelve of them accumulated unnoticed behind that default.
   #
-  # Notes come from CHANGELOG.md, via scripts/release_notes.py. NOT GitHub's
+  # Notes come from CHANGELOG.md, via the shared changelog action. NOT GitHub's
   # `generate_release_notes`, which lists pull requests only: work here lands as
   # direct commits to main, so v0.6.0's generated notes named the two Dependabot
   # PRs in it and none of the other 42 commits.
   #
-  # Nor from the commits themselves, which that script used to read. Commit
-  # subjects cannot distinguish what a release delivered from how it was built:
+  # Nor from the commits themselves. Commit subjects cannot distinguish what a release delivered from how it was built:
   # v0.5.0's generated notes listed 17 separate `fal`-scoped commits for what a
   # user experienced as one new backend, and a release's commits net out against each
   # other, so a fix to a bug introduced two commits earlier described something
-  # no release ever carried. `--draft` still prints that grouping, as scaffolding
-  # for writing the entry by hand.
+  # no release ever carried. scripts/draft_changelog.py prints that grouping, as
+  # scaffolding for writing the entry by hand.
   create-release:
     needs: build-and-push
     if: startsWith(github.ref, 'refs/tags/v')
@@ -208,24 +203,19 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # full history + tags, so the notes can diff against the prior tag
 
-      # No dependencies: the script is standard library only, so this needs no
-      # uv sync. It exits non-zero when the tag has no CHANGELOG.md section, so
-      # a release that would say nothing fails here instead of publishing.
+      # Fails when the tag has no CHANGELOG.md section, so a release that would
+      # say nothing fails here instead of publishing.
       - name: Build release notes
-        env:
-          TAG: ${{ github.ref_name }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: |
-          python3 scripts/release_notes.py "$TAG" > "$RUNNER_TEMP/notes.md"
-          # Belt and braces, as in glyphstream: the script already exits
-          # non-zero on a missing section, but nothing else checks the file it
-          # wrote, and an empty body_path publishes rather than fails.
-          test -s "$RUNNER_TEMP/notes.md"
+        id: changelog
+        uses: xiphux/workflows/changelog@7b5e8be282ec2decccb1ee660cb0175dab3c788d # v1.4.1
+        with:
+          manifests: pyproject.toml
+          tag: ${{ github.ref_name }}
+          image: ghcr.io/${{ github.repository }}
 
       - name: Create release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
-          body_path: ${{ runner.temp }}/notes.md
+          body_path: ${{ steps.changelog.outputs.notes }}
           draft: false

@@ -385,13 +385,15 @@ jobs:
         uses: xiphux/workflows/hadolint@d928829f9308a3fbfcc3e1abb0de8d3851993e37 # v1.3.0
 
       # CHANGELOG.md is the sole source of release notes, so a malformed one is
-      # a release that publishes nothing. Checks the structure only (headings
-      # are Unreleased or vX.Y.Z, newest first, no released version left empty);
-      # whether an entry is WORTH writing is a review question, not a CI one.
-      # Lives here rather than in `static` because it needs no uv sync.
+      # a release that publishes nothing. Checks the structure, and that
+      # pyproject.toml's version has a section; whether an entry is WORTH
+      # writing is a review question, not a CI one. Lives here rather than in
+      # `static` because it needs no uv sync.
       - name: Changelog
         if: ${{ !cancelled() }}
-        run: python3 scripts/release_notes.py --validate
+        uses: xiphux/workflows/changelog@7b5e8be282ec2decccb1ee660cb0175dab3c788d # v1.4.1
+        with:
+          manifests: pyproject.toml
 
       # Backstop for the commit hook, which only runs where gitleaks is
       # installed and is skipped by `--no-verify` (and never runs for
