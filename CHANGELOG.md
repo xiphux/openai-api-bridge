@@ -10,6 +10,18 @@ arrived.
 
 ## Unreleased
 
+## v0.8.1
+
+### Changed
+
+- The container image runs Python 3.15, up from 3.14.
+
+### Security
+
+- The container image picks up security fixes in Python, OpenSSL, sqlite and
+  zlib, some rated high or critical, and in the OpenTelemetry library FastAPI
+  depends on.
+
 ## v0.8.0
 
 ### Added
