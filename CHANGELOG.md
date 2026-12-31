@@ -18,9 +18,10 @@ arrived.
 
 ### Security
 
-- The container image picks up security fixes in Python, OpenSSL, sqlite and
-  zlib, some rated high or critical, and in the OpenTelemetry library FastAPI
-  depends on.
+- The container image picks up security fixes in Python, OpenSSL, sqlite,
+  busybox and zlib, some rated high or critical, and in the OpenTelemetry
+  library FastAPI depends on. Each published image now also installs Alpine's
+  latest package updates, rather than only those in its base image.
 
 ## v0.8.0
 

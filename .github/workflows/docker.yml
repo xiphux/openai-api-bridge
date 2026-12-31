@@ -147,6 +147,11 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=publish
           cache-to: type=gha,mode=max,scope=publish
+          # Always re-run the runtime stage: its `apk upgrade` is how Alpine's
+          # security fixes reach the image, and a cached layer would keep the
+          # old packages until the base image changes. The stage costs seconds;
+          # the dependency install is in `builder` and stays cached.
+          no-cache-filters: runtime
 
   # Create a GitHub Release whenever a v[0-9]+.[0-9]+.[0-9]+ tag is pushed,
   # published rather than drafted: a draft is invisible to everyone but the maintainer, and

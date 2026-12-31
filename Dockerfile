@@ -40,7 +40,14 @@ FROM python:3.15-alpine AS runtime
 # sqlite CLI for ad-hoc inspection of the state.db (file metadata, job
 # tracking, eviction queue). ~1.5 MB and doesn't run unless invoked —
 # avoids needing to docker cp the file out to look at it.
-RUN apk add --no-cache sqlite
+#
+# `apk upgrade` first: the base image is only rebuilt now and then, so it
+# routinely ships packages Alpine has already patched. A cached layer would
+# hold an older upgrade until the base changes, so docker.yml builds this
+# stage with `no-cache-filters: runtime`; a local build with a warm cache
+# needs `--no-cache-filter runtime` for the same.
+RUN apk upgrade --no-cache \
+ && apk add --no-cache sqlite
 
 # Run as a non-root user. Image-time UID/GID; the actual data volume
 # should be owned by this UID on the host, OR overridden via --user.
