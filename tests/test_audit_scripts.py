@@ -1,24 +1,17 @@
-"""The dependency audit's scripts, and the workflow that runs them.
+"""The dependency audit's script, and the workflow that runs it.
 
 CI fails a change only for vulnerabilities it adds over a baseline commit, so
-what decides the baseline (scripts/audit-baseline.sh), what counts as added
-(scripts/audit_new_advisories.py) and how the workflow wires the two together
-are the whole of the gate. Earlier versions compared a push only with its
-parent, compared a pull request with the target branch's tip, and read a
-pip-audit report of the wrong shape as clean; each let a vulnerability
-through, and each is pinned below.
+what counts as added (scripts/audit_new_advisories.py) and how the workflow
+hands it the baseline are the whole of the gate here; xiphux/workflows finds
+the baseline, and tests that. An earlier version read a pip-audit report of
+the wrong shape as clean, which let a vulnerability through, and is pinned
+below.
 
-The scripts run for real against throwaway repositories. `uv`, `uvx` and
-`gh` are fakes first on PATH:
-
-- `uv export` writes the requirements.txt committed in whichever tree it runs
-  in (empty if there is none), and `uvx pip-audit` writes that tree's
-  audit-report.json and exits as pip-audit would -- so the baseline's worktree
-  reports its own. Both log their arguments.
-- `gh` serves a list of workflow runs the way the API does -- filtered by
-  workflow, branch and `status` -- through the script's own `--jq` program
-  with the real jq, so the filters that keep a failed run or a pull request's
-  run from becoming a baseline are exercised rather than assumed.
+The script runs for real against throwaway repositories, with a fake `uv` and
+`uvx` first on PATH: `uv export` writes the requirements.txt committed in
+whichever tree it runs in (empty if there is none), and `uvx pip-audit` writes
+that tree's audit-report.json and exits as pip-audit would -- so the
+baseline's worktree reports its own. Both log their arguments.
 
 Every child process gets an environment with no GITHUB_*, GIT_* or AUDIT_*
 variables and no global git config, so neither a CI runner nor a developer's
@@ -32,7 +25,6 @@ import os
 import re
 import stat
 import subprocess
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +33,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 AUDIT = ROOT / "scripts" / "audit_new_advisories.py"
-BASELINE = ROOT / "scripts" / "audit-baseline.sh"
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 FAKES = {
@@ -64,29 +55,6 @@ FAKES = {
             'if [ -n "${FAKE_RC:-}" ]; then exit "$FAKE_RC"; fi',
             "grep -q '\"id\"' audit-report.json && exit 1",
             "exit 0",
-        ]
-    ),
-    # gh api -X GET repos/<repo>/actions/workflows/<file>/runs -f branch=<b>
-    # [-f status=<s>] ... --jq <program>: the runs in $FAKE_RUNS/runs.json for
-    # that workflow and branch -- and conclusion, if asked -- as
-    # {workflow_runs: [...]}, through <program>.
-    "gh": "\n".join(
-        [
-            '[ -n "${FAKE_GH_FAIL:-}" ] && { echo "gh: HTTP 500" >&2; exit 1; }',
-            'workflow="" branch="" status="" program=""',
-            "while [ $# -gt 0 ]; do",
-            "  case $1 in",
-            "    */actions/workflows/*/runs) workflow=${1%/runs}; workflow=${workflow##*/} ;;",
-            "    -f) case $2 in branch=*) branch=${2#branch=} ;;"
-            " status=*) status=${2#status=} ;; esac; shift ;;",
-            "    --jq) program=$2; shift ;;",
-            "  esac",
-            "  shift",
-            "done",
-            'jq --arg w "$workflow" --arg b "$branch" --arg s "$status" \\',
-            "  '{workflow_runs: [.[] | select(.workflow == $w and .head_branch == $b"
-            ' and ($s == "" or .conclusion == $s))]}\' \\',
-            '  "$FAKE_RUNS/runs.json" | jq -r "$program"',
         ]
     ),
 }
@@ -426,273 +394,20 @@ class TestAudit:
         assert "::error title=Audit failed::" in out
 
 
-def run_baseline(
-    repo: Repo, fake_bin: Path, tmp_path: Path, runs: list[dict[str, str]], **env: str
-) -> tuple[int, str, str | None]:
-    """Runs the script as CI would; returns its status, output and chosen sha.
-
-    `runs` are newest first unless they say when they ran; each needs a `sha`
-    and may give `branch`, `workflow`, `event`, `conclusion` and `at`.
-    """
-    # A fresh directory per call: a second call in one test must not see the
-    # first one's runs.
-    runs_dir = Path(tempfile.mkdtemp(dir=tmp_path, prefix="runs-"))
-    api = [
-        {
-            "workflow": run.get("workflow", "ci.yml"),
-            "head_branch": run.get("branch", "main"),
-            "head_sha": run["sha"],
-            "event": run.get("event", "push"),
-            "status": "completed",
-            "conclusion": run.get("conclusion", "success"),
-            "created_at": run.get("at", f"2026-01-{28 - i:02d}T00:00:00Z"),
-            "html_url": f"https://example.test/run/{i}",
-        }
-        for i, run in enumerate(runs)
-    ]
-    (runs_dir / "runs.json").write_text(json.dumps(api))
-    output = runs_dir / "github-output"
-    output.write_text("")
-    environment = clean_env(
-        fake_bin,
-        **{
-            "GITHUB_ACTIONS": "true",
-            "GITHUB_OUTPUT": str(output),
-            "GITHUB_REPOSITORY": "owner/repo",
-            "GITHUB_EVENT_NAME": "push",
-            "GITHUB_REF_NAME": "main",
-            "GITHUB_REF_TYPE": "branch",
-            "GH_TOKEN": "token",
-            "AUDIT_WORKFLOWS": "ci.yml",
-            "AUDIT_DEFAULT_BRANCH": "main",
-            "FAKE_RUNS": str(runs_dir),
-            **env,
-        },
-    )
-    result = subprocess.run(
-        ["bash", str(BASELINE)],
-        cwd=repo.path,
-        env=environment,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    match = re.search(r"^sha=(.*)$", output.read_text(), re.M)
-    return result.returncode, result.stdout + result.stderr, match[1] if match else None
-
-
-PULL_REQUEST = {
-    "GITHUB_EVENT_NAME": "pull_request",
-    "GITHUB_BASE_REF": "main",
-    "GITHUB_REF_NAME": "1/merge",
-}
-
-
-class TestBaseline:
-    def test_prints_the_first_parent_outside_actions(self, repo: Repo, fake_bin: Path) -> None:
-        first = repo.commit(report(), "one")
-        repo.commit(report(), "two")
-        result = subprocess.run(
-            ["bash", str(BASELINE)],
-            cwd=repo.path,
-            env=clean_env(fake_bin),
-            text=True,
-            capture_output=True,
-            check=True,
-        )
-        assert result.stdout.strip() == first
-
-    def test_push_uses_the_last_green_run_however_many_commits_came_since(
-        self, repo: Repo, fake_bin: Path, tmp_path: Path
-    ) -> None:
-        green = repo.commit(report(), "green")
-        repo.commit(report(), "unverified 1")
-        repo.commit(report(), "unverified 2")
-        assert run_baseline(repo, fake_bin, tmp_path, [{"sha": green}])[2] == green
-
-    def test_skips_a_run_that_failed_however_recent(
-        self, repo: Repo, fake_bin: Path, tmp_path: Path
-    ) -> None:
-        green = repo.commit(report(), "green")
-        red = repo.commit(report("PYSEC-direct"), "red direct push")
-        repo.commit(report("PYSEC-direct"), "tip")
-        runs = [{"sha": red, "conclusion": "failure"}, {"sha": green}]
-        assert run_baseline(repo, fake_bin, tmp_path, runs)[2] == green
-
-    def test_skips_a_pull_requests_run_even_on_a_branch_of_the_same_name(
-        self, repo: Repo, fake_bin: Path, tmp_path: Path
-    ) -> None:
-        # A fork's branch can be called main; its run tested a merge commit,
-        # not the head it reports.
-        green = repo.commit(report(), "green")
-        pr = repo.commit(report(), "a pull request head, later merged")
-        repo.commit(report(), "tip")
-        runs = [{"sha": pr, "event": "pull_request"}, {"sha": green}]
-        assert run_baseline(repo, fake_bin, tmp_path, runs)[2] == green
-
-    def test_takes_the_newest_green_run_across_every_listed_workflow(
-        self, repo: Repo, fake_bin: Path, tmp_path: Path
-    ) -> None:
-        older = repo.commit(report(), "green in ci.yml")
-        newer = repo.commit(report(), "green in docker.yml")
-        repo.commit(report(), "tip")
-        runs = [
-            {"sha": older, "workflow": "ci.yml", "at": "2026-02-01T00:00:00Z"},
-            {"sha": newer, "workflow": "docker.yml", "at": "2026-02-02T00:00:00Z"},
-        ]
-        sha = run_baseline(repo, fake_bin, tmp_path, runs, AUDIT_WORKFLOWS="ci.yml,docker.yml")[2]
-        assert sha == newer
-
-    def test_push_never_compares_a_commit_with_itself(
-        self, repo: Repo, fake_bin: Path, tmp_path: Path
-    ) -> None:
-        earlier = repo.commit(report(), "earlier green")
-        head = repo.commit(report(), "re-run of a green head")
-        runs = [{"sha": head}, {"sha": earlier}]
-        assert run_baseline(repo, fake_bin, tmp_path, runs)[2] == earlier
-
-    def test_skips_runs_that_are_not_ancestors_or_no_longer_exist(
-        self, repo: Repo, fake_bin: Path, tmp_path: Path
-    ) -> None:
-        green = repo.commit(report(), "green")
-        repo.git("checkout", "-q", "-b", "elsewhere")
-        elsewhere = repo.commit(report(), "not an ancestor of main")
-        repo.git("checkout", "-q", "main")
-        repo.commit(report(), "tip")
-        runs = [{"sha": "f" * 40}, {"sha": elsewhere}, {"sha": green}]
-        assert run_baseline(repo, fake_bin, tmp_path, runs)[2] == green
-
-    def test_pull_request_uses_the_last_green_run_not_the_tip(
-        self, repo: Repo, fake_bin: Path, tmp_path: Path
-    ) -> None:
-        green = repo.commit(report(), "green main")
-        repo.commit(report("PYSEC-direct"), "red direct push to main")
-        repo.git("checkout", "-q", "-b", "pr")
-        repo.commit(report("PYSEC-direct"), "pr change")
-        repo.git("checkout", "-q", "main")
-        repo.git("merge", "-q", "--no-ff", "-m", "merge ref", "pr")
-        sha = run_baseline(repo, fake_bin, tmp_path, [{"sha": green}], **PULL_REQUEST)[2]
-        assert sha == green
-        status, out = run_audit(repo, fake_bin, AUDIT_BASE=green)
-        assert status == 1
-        assert "::error title=New advisory::PYSEC-direct" in out
-
-    def test_pull_request_reads_ancestry_from_the_merges_first_parent(
-        self, repo: Repo, fake_bin: Path, tmp_path: Path
-    ) -> None:
-        # main was force-pushed back past a green commit the PR still
-        # contains: that commit is in the merge, but no longer on the branch
-        # it targets.
-        kept = repo.commit(report(), "green, still on main")
-        dropped = repo.commit(report(), "green, later dropped from main")
-        repo.git("checkout", "-q", "-b", "pr")
-        repo.commit(report(), "pr change")
-        repo.git("checkout", "-q", "main")
-        repo.git("reset", "-q", "--hard", kept)
-        repo.git("merge", "-q", "--no-ff", "-m", "merge ref", "pr")
-        runs = [{"sha": dropped}, {"sha": kept}]
-        assert run_baseline(repo, fake_bin, tmp_path, runs, **PULL_REQUEST)[2] == kept
-
-    def test_pull_request_into_another_branch_uses_that_branch(
-        self, repo: Repo, fake_bin: Path, tmp_path: Path
-    ) -> None:
-        on_main = repo.commit(report(), "green main")
-        repo.git("checkout", "-q", "-b", "release")
-        on_release = repo.commit(report(), "green release")
-        repo.git("checkout", "-q", "-b", "pr")
-        repo.commit(report(), "pr change")
-        repo.git("checkout", "-q", "release")
-        repo.git("merge", "-q", "--no-ff", "-m", "merge ref", "pr")
-        runs = [{"sha": on_release, "branch": "release"}, {"sha": on_main}]
-        env = {**PULL_REQUEST, "GITHUB_BASE_REF": "release"}
-        assert run_baseline(repo, fake_bin, tmp_path, runs, **env)[2] == on_release
-
-    def test_tag_uses_the_default_branch_and_not_the_tagged_commit(
-        self, repo: Repo, fake_bin: Path, tmp_path: Path
-    ) -> None:
-        green = repo.commit(report(), "green main")
-        decoy = repo.commit(report(), "green on a branch named like the tag")
-        tagged = repo.commit(report(), "tagged, and green on main")
-        runs = [{"sha": tagged}, {"sha": decoy, "branch": "v1.0.0"}, {"sha": green}]
-        sha = run_baseline(
-            repo, fake_bin, tmp_path, runs, GITHUB_REF_TYPE="tag", GITHUB_REF_NAME="v1.0.0"
-        )[2]
-        assert sha == green
-
-    def test_falls_back_to_the_default_branch_then_to_none(
-        self, repo: Repo, fake_bin: Path, tmp_path: Path
-    ) -> None:
-        green = repo.commit(report(), "green main")
-        repo.git("checkout", "-q", "-b", "feature")
-        repo.commit(report(), "feature work")
-        on_default = run_baseline(
-            repo, fake_bin, tmp_path, [{"sha": green}], GITHUB_REF_NAME="feature"
-        )
-        assert on_default[2] == green
-        status, out, sha = run_baseline(repo, fake_bin, tmp_path, [], GITHUB_REF_NAME="feature")
-        assert (status, sha) == (0, "")
-        assert "everything the audit finds counts as new" in out
-
-    def test_fails_when_the_lookup_fails(self, repo: Repo, fake_bin: Path, tmp_path: Path) -> None:
-        green = repo.commit(report(), "green")
-        repo.commit(report(), "tip")
-        status, _, sha = run_baseline(repo, fake_bin, tmp_path, [{"sha": green}], FAKE_GH_FAIL="1")
-        assert status != 0
-        assert sha is None
-
-    def test_fails_in_a_shallow_clone(self, repo: Repo, fake_bin: Path, tmp_path: Path) -> None:
-        repo.commit(report(), "one")
-        repo.commit(report(), "two")
-        shallow = tmp_path / "shallow"
-        subprocess.run(
-            ["git", "clone", "-q", "--depth", "1", f"file://{repo.path}", str(shallow)],
-            env=clean_env(fake_bin),
-            check=True,
-        )
-        clone = Repo(shallow, fake_bin, init=False)
-        status, out, sha = run_baseline(clone, fake_bin, tmp_path, [])
-        assert status != 0
-        assert "shallow" in out
-        assert sha is None
-
-
-def jobs(workflow: str) -> dict[str, Any]:
-    loaded: dict[str, Any] = yaml.safe_load((WORKFLOWS / workflow).read_text())
-    found: dict[str, Any] = loaded["jobs"]
-    return found
-
-
-def callers_of_ci() -> dict[str, list[dict[str, Any]]]:
-    """Every workflow with a job that calls ci.yml, with those jobs."""
-    found = {}
-    for path in sorted(WORKFLOWS.glob("*.y*ml")):
-        callers = [
-            job
-            for job in jobs(path.name).values()
-            if job.get("uses") == "./.github/workflows/ci.yml"
-        ]
-        if callers:
-            found[path.name] = callers
-    return found
-
-
 class TestWiring:
-    """What the workflow has to give scripts/audit-baseline.sh, and pass on.
+    """What the workflow has to keep for the audit to mean anything.
 
-    None of these fails visibly when it goes missing -- a dropped AUDIT_BASE
-    quietly falls back to comparing against HEAD's parent, and a workflow in
-    AUDIT_WORKFLOWS that goes green without auditing makes every commit it
-    passes a baseline -- so each is pinned. So is the `checks` job's
-    independence from `gate`: advisories are published while content stands
-    still, and a merge that inherited a pull request's pass would become a
-    baseline nothing audited.
+    The audit fails without a baseline, and xiphux/workflows tests how one is
+    found. What would let changes through unaudited is skipping the audit, or
+    letting it fail softly. Unlike the other checks, it does not skip when
+    `gate` finds that the content already passed: advisories are published
+    while content stands still.
     """
 
-    job = jobs("ci.yml")["checks"]
+    job: dict[str, Any] = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]["checks"]
     steps: list[dict[str, Any]] = job["steps"]
     baseline = next(step for step in steps if step.get("id") == "audit-baseline")
     audit = next(step for step in steps if step.get("name") == "pip-audit")
-    callers = callers_of_ci()
 
     def test_reports_under_the_name_branch_protection_requires(self) -> None:
         # Branch protection requires the audit by this name for a red audit to
@@ -707,34 +422,8 @@ class TestWiring:
             assert "if" not in step, step["name"]
             assert "continue-on-error" not in step, step["name"]
 
-    def test_checks_out_the_full_history(self) -> None:
-        checkout = next(
-            s for s in self.steps if str(s.get("uses", "")).startswith("actions/checkout@")
-        )
-        assert checkout["with"]["fetch-depth"] == 0
-
-    def test_may_look_up_earlier_runs(self) -> None:
-        assert self.job["permissions"]["actions"] == "read"
-
-    def test_is_granted_that_lookup_by_every_workflow_that_calls_it(self) -> None:
-        assert self.callers  # docker.yml, today.
-        for name, callers in self.callers.items():
-            for caller in callers:
-                assert caller["permissions"]["actions"] == "read", name
-
-    def test_finds_the_baseline_first_only_in_workflows_that_run_the_audit(self) -> None:
-        assert self.baseline["run"] == "scripts/audit-baseline.sh"
+    def test_hands_the_audit_the_baseline_and_runs_it_as_written(self) -> None:
+        assert self.baseline["uses"].startswith("xiphux/workflows/audit-baseline@")
         assert self.steps.index(self.baseline) < self.steps.index(self.audit)
-        workflows = self.baseline["env"]["AUDIT_WORKFLOWS"].split(",")
-        assert workflows
-        for workflow in workflows:
-            assert workflow == "ci.yml" or workflow in self.callers, workflow
-        assert self.baseline["env"]["GH_TOKEN"] == "${{ github.token }}"
-        assert (
-            self.baseline["env"]["AUDIT_DEFAULT_BRANCH"]
-            == "${{ github.event.repository.default_branch }}"
-        )
-
-    def test_hands_the_audit_that_baseline_and_runs_it_as_written(self) -> None:
         assert self.audit["env"]["AUDIT_BASE"] == "${{ steps.audit-baseline.outputs.sha }}"
         assert self.audit["run"].strip() == "python3 scripts/audit_new_advisories.py"

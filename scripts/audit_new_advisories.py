@@ -10,7 +10,7 @@ what it changes, so that is what this asks.
 
 It audits HEAD and a baseline commit and fails only on advisories HEAD has
 that the baseline does not. The baseline is $AUDIT_BASE, which CI sets from
-scripts/audit-baseline.sh: the last commit a successful CI run passed on the
+xiphux/workflows/audit-baseline: the last commit whose audit passed on the
 target branch, on a pull request as well as a push, so a push of several
 commits, a run that failed and was followed by another, or a pull request
 onto a tip that failed, cannot pass an advisory nothing compared against a
@@ -294,14 +294,12 @@ def baseline() -> str:
         if base:
             git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}")
         return base
-    # In CI the baseline comes from scripts/audit-baseline.sh, always, even
+    # In CI the baseline comes from the audit-baseline step, always, even
     # when it is empty. Unset there means the step lost it -- a rename, a
     # dropped `env:` -- and the parent is the comparison that let a push of
     # several commits through, so refuse rather than fall back to it.
     if os.environ.get("GITHUB_ACTIONS") == "true":
-        raise RuntimeError(
-            "AUDIT_BASE is not set: in CI it must come from scripts/audit-baseline.sh"
-        )
+        raise RuntimeError("AUDIT_BASE is not set: in CI it must come from the audit-baseline step")
     try:
         return git("rev-parse", "--verify", "--quiet", "HEAD^1^{commit}")
     except RuntimeError:
