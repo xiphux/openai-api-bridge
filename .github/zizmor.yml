@@ -36,3 +36,12 @@ rules:
   self-repository:
     ignore:
       - docker.yml
+
+  # `workflow_run` is dangerous when the run it starts uses code or artifacts
+  # from the run before it. This one checks out only the default branch, and
+  # reads which releases exist from the API. `release: published` is no
+  # alternative: GitHub starts nothing for a release created with a workflow's
+  # own token.
+  dangerous-triggers:
+    ignore:
+      - release-due.yml

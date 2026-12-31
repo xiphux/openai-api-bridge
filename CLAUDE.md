@@ -174,8 +174,8 @@ unreviewed. Keep that in mind when touching CI:
   critical (or not rated, in a locked Python package), and after 30 days for any
   other change to the locked packages or the base image's tag, or for entries
   waiting under `## Unreleased`. Lesser fixes that a rebuild brings in (Alpine
-  packages, a Python patch release) don't count. It runs on Mondays; the check
-  lives in
+  packages, a Python patch release) don't count. It runs on Mondays and after
+  each release; the check lives in
   [xiphux/workflows](https://github.com/xiphux/workflows).
 - A new runtime dependency with a native extension should get real work in
   `tests/image-smoke/smoke.py` — that's the only check of the `--no-dev`
