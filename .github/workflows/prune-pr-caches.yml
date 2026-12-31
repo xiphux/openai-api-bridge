@@ -1,0 +1,19 @@
+# Deletes a pull request's Actions caches once it closes, since nothing can
+# restore them any more and they push live ones out of the 10 GB limit.
+name: Prune pull request caches
+
+on:
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  prune:
+    # A fork's pull request has a read-only token.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      actions: write
+      pull-requests: read
+    uses: xiphux/workflows/.github/workflows/prune-pr-caches.yml@b040b2b6670f97a15a5172673f98f510484d0c26 # v1.2.0
