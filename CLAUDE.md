@@ -169,6 +169,12 @@ unreviewed. Keep that in mind when touching CI:
 - Updates come on a weekly timetable, each group in a slot on its own day (see
   `schedule` in the shared `default.json5`); nothing wakes Renovate between its
   four-hourly runs, so a rebase after a merge waits for the next one.
+- `release-due.yml` keeps a "Release due" issue open while the released image
+  lacks something `main` has: at once for a fixed vulnerability rated high or
+  critical, or not rated, and after 30 days for any other change to its packages
+  or base image, or for entries waiting under `## Unreleased`. It runs on
+  Mondays; the check lives in
+  [xiphux/workflows](https://github.com/xiphux/workflows).
 - A new runtime dependency with a native extension should get real work in
   `tests/image-smoke/smoke.py` — that's the only check of the `--no-dev`
   Alpine install.
