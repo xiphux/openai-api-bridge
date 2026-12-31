@@ -171,8 +171,9 @@ unreviewed. Keep that in mind when touching CI:
   four-hourly runs, so a rebase after a merge waits for the next one.
 - `release-due.yml` keeps a "Release due" issue open while the released image
   lacks something `main` has: at once for a fixed vulnerability rated high or
-  critical, or not rated, and after 30 days for any other change to its packages
-  or base image, or for entries waiting under `## Unreleased`. It runs on
+  critical (or not rated, in a locked Python package), and after 30 days for any
+  other change to the locked packages or the base image, or for entries waiting
+  under `## Unreleased`. Lesser fixes in Alpine packages don't count. It runs on
   Mondays; the check lives in
   [xiphux/workflows](https://github.com/xiphux/workflows).
 - A new runtime dependency with a native extension should get real work in

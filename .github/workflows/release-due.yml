@@ -1,12 +1,13 @@
 name: Release due
 
 # Keeps one "Release due" issue open while the last release lacks something
-# worth shipping: at once for a fixed vulnerability rated high or critical, or
-# not rated, and after 30 days for anything else.
-# Nothing else says so, since Renovate"s merges reach `latest` only in a release.
+# worth shipping. At once: a fixed vulnerability rated high or critical or, in a
+# locked package, not rated. After 30 days: any other change to the locked
+# packages or the base image, or a waiting changelog entry.
+# Nothing else says so, since Renovate's merges reach `latest` only in a release.
 on:
   schedule:
-    - cron: "23 14 * * 1" # Mondays, after Renovate"s lock file maintenance
+    - cron: "23 14 * * 1" # Mondays, after Renovate's lock file maintenance
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"] # closes the issue on release
   workflow_dispatch:
