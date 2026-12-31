@@ -58,6 +58,11 @@ jobs:
           # Also reap orphaned untagged manifests not referenced by any
           # retained tag (e.g. from overwritten/cancelled builds).
           delete-untagged: true
+          # Leave the last day's images alone. docker.yml pushes an image
+          # untagged and tags it only once it has been tested, and this action
+          # plans its deletions from a listing made at the start: without a
+          # minimum age it could delete one in between, or just after tagging.
+          older-than: 1 day
           # Post-run integrity check: fails if any retained manifest is
           # left with a missing child.
           validate: true

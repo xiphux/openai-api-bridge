@@ -4,8 +4,8 @@ On `main` and on release tags, ci.yml's check jobs may skip: `gate` inherits
 a pass this content has already earned, either because an earlier run checked
 this exact commit or because the merge commit's tree is identical to the
 branch that merged. So `gate` is the only thing standing between a commit and
-an image that verified nothing -- docker.yml runs `build-and-push` behind
-`needs: tests`, and nothing else re-checks.
+an image nothing verified, beyond docker.yml's own smoke test of it --
+`build-and-push` runs behind `needs: tests`, and nothing else re-checks.
 
 Two properties keep that honest, and both are asserted here rather than left
 to the comments.
@@ -235,3 +235,17 @@ class TestTagCheckBeforePush:
         assert check < push
         if login > -1:
             assert check < login
+
+
+def test_the_image_is_tagged_only_once_it_has_been_tested() -> None:
+    """A tag is what people pull, so none may point at an untested image."""
+    jobs: dict[str, Any] = yaml.safe_load((WORKFLOWS / "docker.yml").read_text())["jobs"]
+    steps: list[dict[str, Any]] = jobs["build-and-push"]["steps"]
+
+    def index(key: str, text: str) -> int:
+        return next(i for i, s in enumerate(steps) if text in (s.get(key) or ""))
+
+    push = index("uses", "build-push-action")
+    assert "tags" not in steps[push]["with"]
+    assert "push-by-digest=true" in steps[push]["with"]["outputs"]
+    assert push < index("run", "image-smoke/run.sh") < index("run", "imagetools create")

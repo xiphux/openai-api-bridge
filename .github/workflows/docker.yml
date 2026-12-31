@@ -79,7 +79,7 @@ jobs:
       # renaming `## Unreleased`) because they run on the main push and assert
       # against pyproject's version. What nothing covered is the tag and the
       # manifest DISAGREEING -- tagging v0.7.1 while pyproject says 0.7.0. That
-      # passes every check, inherits a green run, and the push below then moves
+      # passes every check, inherits a green run, and tagging below then moves
       # `:latest` onto an image with no release to explain it.
       - name: The tag matches this commit and has a changelog section
         if: startsWith(github.ref, 'refs/tags/v')
@@ -137,13 +137,16 @@ jobs:
       # The layer cache is scoped by name so ci.yml's image smoke job can read
       # it. That job writes only to its own scopes, so a PR can never feed
       # layers into the image published here.
-      - name: Build and push
+      #
+      # By digest, with no tag: nothing pulls the image under a name until the
+      # steps below have run it.
+      - name: Build and push by digest
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=publish
           cache-to: type=gha,mode=max,scope=publish
@@ -152,6 +155,31 @@ jobs:
           # old packages until the base image changes. The stage costs seconds;
           # the dependency install is in `builder` and stays cached.
           no-cache-filters: runtime
+
+      # The checks of ci.yml's image smoke job, on the image just pushed. That
+      # job builds its own, with an older `apk upgrade`, and on a release tag
+      # it is skipped altogether, since `gate` inherits an earlier pass. A
+      # failure here leaves an untagged image, which ghcr-cleanup.yml deletes.
+      - name: Smoke-test the pushed image
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker pull --platform linux/amd64 "$IMAGE"
+          tests/image-smoke/run.sh "$IMAGE"
+          docker pull --platform linux/arm64 "$IMAGE"
+          tests/image-smoke/run.sh --imports-only "$IMAGE" linux/arm64
+
+      # Every tag at once, on the image tested above.
+      - name: Tag the image
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          args=()
+          while read -r tag; do
+            args+=(--tag "$tag")
+          done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$IMAGE"
 
   # Create a GitHub Release whenever a v[0-9]+.[0-9]+.[0-9]+ tag is pushed,
   # published rather than drafted: a draft is invisible to everyone but the maintainer, and
