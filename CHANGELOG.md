@@ -3,8 +3,8 @@
 What changed for people running the bridge and for the clients calling it,
 newest first.
 
-Internal work — refactors, tests, dependency bumps, CI — is deliberately absent,
-and so is any fix to a problem that never reached a release. See the
+Internal work — refactors, tests, individual dependency bumps, CI — is
+deliberately absent, and so is any fix to a problem that never reached a release. See the
 [README](README.md) for how a feature works; entries here only say that it
 arrived.
 

@@ -697,7 +697,8 @@ than publishing an empty one.
 behaviour change, a bug fix, a config key — adds a line to `## Unreleased` in
 the same commit.** Internal work does not: refactors, tests, dependency bumps,
 CI. Neither do fixes to problems introduced earlier in the same unreleased
-version, since no release carried the bug. At release, `## Unreleased` is
+version, since no release carried the bug. Dependency updates share one line,
+added at release if the image's packages changed. At release, `## Unreleased` is
 renamed to `## vX.Y.Z` in the commit that bumps the version in `pyproject.toml`.
 
 The two alternatives were tried and are worse. GitHub's own generated notes
