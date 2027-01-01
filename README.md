@@ -678,7 +678,7 @@ with its own native versions rather than the pinned Python ones.
 
 ## CI and dependency updates
 
-`.github/workflows/ci.yml` runs on every PR and gates every publish from
+`.github/workflows/ci.yml` runs on every PR to `main` and gates every publish from
 `docker.yml`:
 
 | Job | What it checks |

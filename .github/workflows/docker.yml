@@ -69,9 +69,9 @@ jobs:
           persist-credentials: false
 
       # The one check that reads the TAG, and the reason it cannot live in
-      # ci.yml: `gate` there inherits a pass by CONTENT, and the same tree can
-      # be tagged anything, so a tag check behind it is meaningless -- on a tag
-      # whose commit already went green, every ci.yml job is skipped.
+      # ci.yml: `gate` there takes the pass of the same commit on main, and that
+      # commit can be tagged anything, so a tag check behind it would be
+      # skipped.
       #
       # ci.yml's changelog step covers the realistic slip (bumping
       # pyproject.toml without a section for the version) because it runs on the

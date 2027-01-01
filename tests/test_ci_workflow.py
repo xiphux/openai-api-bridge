@@ -1,11 +1,11 @@
 """The CI gate cannot report a pass it did not earn.
 
-On `main` and on release tags, ci.yml's check jobs may skip: `gate` inherits
-a pass this content has already earned, either because an earlier run checked
-this exact commit or because the merge commit's tree is identical to the
-branch that merged. So `gate` is the only thing standing between a commit and
-an image nothing verified, beyond docker.yml's own smoke test of it --
-`build-and-push` runs behind `needs: tests`, and nothing else re-checks.
+On `main` and on release tags, ci.yml's check jobs may skip: `gate` asks the
+shared `earlier-pass` action whether the same files already passed, in an
+earlier run of this commit or of the pull request it merged. So `gate` is the
+only thing standing between a commit and an image nothing verified, beyond
+docker.yml's own smoke test of it -- `build-and-push` runs behind
+`needs: tests`, and nothing else re-checks.
 
 Two properties keep that honest, and both are asserted here rather than left
 to the comments.
@@ -45,7 +45,7 @@ CI_JOBS = load("ci.yml")
 NEVER_SKIPS = ["checks"]
 CHECKS = [name for name in CI_JOBS if name != "gate" and name not in NEVER_SKIPS]
 GATE = CI_JOBS["gate"]
-SCRIPT = next(s for s in GATE["steps"] if s.get("id") == "inherit")["run"]
+EARLIER = next(s for s in GATE["steps"] if s.get("id") == "earlier")
 
 
 def test_has_check_jobs_to_guard() -> None:
@@ -81,68 +81,40 @@ def test_no_step_fails_quietly(name: str) -> None:
 
 def test_gate_runs_on_main_and_tags_only() -> None:
     # Both refs matter and for different reasons: `main` is the merge case, a
-    # tag is the release case. Pull requests are excluded deliberately -- the
-    # checkout there is the merge ref, whose second parent is the branch head,
-    # so the tree lookup would compare against the very branch under test.
-    condition = GATE["if"]
-    assert "github.ref == 'refs/heads/main'" in condition
-    assert "startsWith(github.ref, 'refs/tags/')" in condition
-    assert "pull_request" not in condition
+    # tag is the release case. Dropping the tag clause would silently make
+    # every publish pay for a full re-run of checks it already has.
+    assert GATE["if"] == "github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')"
 
 
-def test_gate_keeps_both_lookups() -> None:
-    # They cover different cases and neither subsumes the other: the SHA
-    # lookup is what makes a tagged release cheap, the tree lookup is what
-    # makes a merge cheap. Losing one is a silent halving -- the other still
-    # answers, and nothing goes red.
-    assert "GITHUB_SHA" in SCRIPT
-    assert "HEAD^2" in SCRIPT
+def test_gate_is_only_asked_about_pull_requests_to_main() -> None:
+    # One to another branch is tested together with that branch, and nothing
+    # records which one a run was for. YAML 1.1 reads the key `on` as True.
+    triggers = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())[True]
+    assert triggers["pull_request"] == {"branches": ["main"]}
 
 
-def test_lookups_name_different_workflows() -> None:
-    # ci.yml never has a run of its own on main or a tag: docker.yml calls it,
-    # and a called workflow runs inside the caller's run. So the branch/tag
-    # evidence is a docker.yml run while the pull-request evidence is a ci.yml
-    # run, and collapsing them onto one name would break whichever case lost
-    # its workflow, silently.
-    env = next(s for s in GATE["steps"] if s.get("id") == "inherit")["env"]
-    assert env["SAME_SHA_WORKFLOW"] == ".github/workflows/docker.yml"
-    assert env["PR_WORKFLOW"] == ".github/workflows/ci.yml"
-
-
-def test_gate_never_treats_this_run_as_evidence() -> None:
-    # The SHA lookup lists runs for this commit, and this run is in that list.
-    # Without the exclusion it would find itself.
-    assert "GITHUB_RUN_ID" in SCRIPT
-
-
-def test_gate_rechecks_on_rerun() -> None:
-    # "Re-run all jobs" is what you reach for when you doubt a result, so
-    # inheriting on a retry would hand back the same answer and leave no way
-    # to force a genuine check short of pushing an empty commit.
-    assert "GITHUB_RUN_ATTEMPT" in SCRIPT
-
-
-def test_gate_fails_closed() -> None:
-    assert GATE.get("continue-on-error") is True
+def test_gate_looks_at_both_workflows_that_run_the_checks() -> None:
+    # ci.yml has no run of its own on main or a tag: docker.yml calls it, and a
+    # called workflow runs inside the caller's run. So a pull request's run is
+    # ci.yml's and main's is docker.yml's, and leaving either out would make
+    # the merge or the release pay for every check, with nothing red.
+    assert EARLIER["uses"].startswith("xiphux/workflows/earlier-pass@")
+    assert EARLIER["with"] == {"workflows": "ci.yml docker.yml"}
 
 
 def test_gate_output_has_one_source() -> None:
-    # Never a literal, and never a fallback whose default is "verified".
-    assert GATE["outputs"]["passed"] == "${{ steps.inherit.outputs.passed }}"
+    # Never a literal, and never a fallback whose default is "passed".
+    assert GATE["outputs"] == {"passed": "${{ steps.earlier.outputs.passed }}"}
 
 
-def test_pass_is_claimed_once_and_last() -> None:
-    # Both lookups exit BEFORE the claim on every path that does not inherit,
-    # so a single occurrence at the end is the shape of "nothing objected".
-    assert SCRIPT.count("passed=true") == 1
-    assert "passed=true" in SCRIPT.rstrip().splitlines()[-1]
+def test_checks_still_run_when_the_gate_breaks() -> None:
+    assert GATE.get("continue-on-error") is True
 
 
 def test_gate_is_granted_the_scope_its_lookups_need() -> None:
     # The one failure here that is invisible rather than loud: without
-    # `actions: read` both lookups fail, the gate reports "not verified", and
-    # every merge and every tag quietly pays full price with nothing red.
+    # `actions: read` the lookups fail, nothing counts as passed, and every
+    # merge and every tag quietly pays full price with nothing red.
     assert GATE["permissions"]["actions"] == "read"
 
 
@@ -170,8 +142,8 @@ def test_caller_grants_the_scope_the_gate_declares() -> None:
 
 class TestTagCheckBeforePush:
     """The tag check in docker.yml is the only thing standing between a bad tag
-    and GHCR, and it is the one guard `gate` can never cover: gate inherits a
-    pass by CONTENT, and the same tree can be tagged anything.
+    and GHCR, and it is the one guard `gate` can never cover: gate takes the
+    pass of the same commit, which can be tagged anything.
 
     foundry pins its equivalent hand edit with a test. These assertions are the
     same idea -- that the step still exists in the job that pushes, and still
