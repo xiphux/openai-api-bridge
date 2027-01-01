@@ -19,7 +19,8 @@ dist/
 
 # Local config & secrets
 .env
-.env.local
+.env.*
+!.env.example
 config.toml
 state.db*
 files/

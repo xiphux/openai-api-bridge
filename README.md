@@ -666,7 +666,7 @@ tests/image-smoke/run.sh openai-api-bridge:smoke
 ```
 
 `uv run prek install` adds the commit hooks, once per clone: a gitleaks scan of
-what's staged (skipped with a warning if `gitleaks` isn't installed), file
+what's staged (which refuses the commit if `gitleaks` isn't installed), file
 hygiene, and ruff from `uv.lock`. A clone that ran `pre-commit install` before
 the switch to prek needs `uv run prek install --force`: without it prek keeps
 the old hook as `pre-commit.legacy` and runs it too, and with pre-commit no

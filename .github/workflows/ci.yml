@@ -122,7 +122,7 @@ jobs:
         run: uv sync --locked
 
       # ruff (check + format, from uv.lock) and the file-hygiene hooks. The
-      # gitleaks hook in there only warns on a runner; the gitleaks step in the
+      # gitleaks hook in there does nothing on a runner; the gitleaks step in the
       # `checks` job below is the real scan.
       - name: prek
         run: uv run --frozen prek run --all-files --show-diff-on-failure
@@ -282,9 +282,8 @@ jobs:
         with:
           manifests: pyproject.toml
 
-      # Backstop for the commit hook, which only runs where gitleaks is
-      # installed and is skipped by `--no-verify` (and never runs for
-      # Renovate's commits). GitHub secret scanning and push protection also
+      # Backstop for the commit hook, which `--no-verify` skips and Renovate's
+      # commits never run. GitHub secret scanning and push protection also
       # cover this public repo; this is the check that fails a PR.
       #
       # Reviewed false positives: .gitleaksignore (history) and inline

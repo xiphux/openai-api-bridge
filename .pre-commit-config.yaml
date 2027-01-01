@@ -1,9 +1,9 @@
 repos:
   # Secrets first: a leaked token is the one mistake a later commit can't undo.
-  # Scans only what's staged, so it costs milliseconds. GitHub push protection
-  # and CI's `checks` job (a scan of the tested commit's full history) back
-  # this up, which is why a machine without gitleaks gets a warning rather than
-  # a blocked commit — CI runs this file too, and its runner has no gitleaks.
+  # Scans only what's staged, so it costs milliseconds. CI scans the history
+  # too, but only once a commit has been pushed, so without gitleaks there is
+  # no commit. CI runs this file as well, where nothing is staged and the
+  # `checks` job does the scan.
   # A false positive is allowed with a trailing `gitleaks:allow` comment on the
   # flagged line; history lives in .gitleaksignore.
   - repo: local
@@ -14,7 +14,9 @@ repos:
         entry: >-
           bash -c 'if command -v gitleaks >/dev/null 2>&1; then
           exec gitleaks git --pre-commit --staged --redact --no-banner --verbose --log-level warn;
-          else echo "warning: gitleaks not installed; skipping the staged secret scan (brew install gitleaks)" >&2;
+          elif [ -z "${CI:-}" ]; then
+          echo "error: gitleaks is not installed, so staged changes cannot be scanned for secrets (https://github.com/gitleaks/gitleaks#installing)" >&2;
+          exit 1;
           fi'
         pass_filenames: false
         always_run: true
