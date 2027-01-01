@@ -10,6 +10,16 @@ arrived.
 
 ## Unreleased
 
+### Changed
+
+- The container image names its user by number (`10001`), so Kubernetes'
+  `runAsNonRoot` accepts it without a `runAsUser`.
+
+### Fixed
+
+- The container's health check follows `BRIDGE_PORT` instead of always trying
+  port 8080.
+
 ## v0.8.1
 
 ### Changed

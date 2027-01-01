@@ -98,15 +98,32 @@
 			schedule: ['* 0-5 * * 4'],
 		},
 		{
-			// The Dockerfile's base image, which Dependabot was never configured
-			// to watch here -- Renovate's dockerfile manager is on by default,
-			// so this is new coverage rather than a port. Both stages pin
-			// python's alpine image; a patch or minor of that tag merges on a
-			// green CI run like anything else, and the image smoke job in ci.yml
-			// is what judges it. A major is held, as majors are everywhere here.
-			// Ungrouped, so it waits for Sunday's slot.
+			// The Dockerfile's images, pinned by digest: a tag pushed again, or
+			// hijacked, can't change what is built without a pull request.
 			matchManagers: ['dockerfile'],
 			commitMessagePrefix: 'ci:',
+			pinDigests: true,
+		},
+		{
+			// A rebuilt image is a digest update, and merges once the image smoke
+			// job in ci.yml has booted the result; the preset merges only minors
+			// and patches. The shorter wait is the one patches get, since a
+			// rebuild is how the image's Python receives its fixes.
+			matchManagers: ['dockerfile'],
+			matchUpdateTypes: ['digest'],
+			minimumReleaseAge: '3 days',
+			automerge: true,
+		},
+		{
+			// A new Python comes as one pull request for the image and for
+			// .python-version, which the tests run on; tests/test_python_version.py
+			// fails if they differ. A person merges it: the dependencies need
+			// wheels for the new version first.
+			matchPackageNames: ['python'],
+			matchManagers: ['dockerfile', 'pyenv'],
+			matchUpdateTypes: ['minor'],
+			groupName: 'python',
+			automerge: false,
 		},
 	],
 }

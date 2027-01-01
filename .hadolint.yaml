@@ -5,5 +5,5 @@ failure-threshold: warning
 ignored:
   # "Pin versions in apk add." Alpine repos drop superseded package versions,
   # so an exact `sqlite=x.y.z-r0` pin turns into a build failure weeks later.
-  # The base image tag is what fixes the package set.
+  # The base image fixes the package set, and `apk upgrade` renews it.
   - DL3018

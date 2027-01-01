@@ -140,8 +140,8 @@ unreviewed. Keep that in mind when touching CI:
   skips packages fails rather than reading as clean. A reviewed, unreachable
   advisory is an `--ignore-vuln <ID>` argument to the script, with its
   reason.
-- Actions are pinned to full commit SHAs with a `# vX.Y.Z` comment; images run
-  via `docker run` are pinned by digest. zizmor/hadolint exceptions go in
+- Actions are pinned to full commit SHAs with a `# vX.Y.Z` comment; the
+  Dockerfile's images are pinned by digest. zizmor/hadolint exceptions go in
   `.github/zizmor.yml` / `.hadolint.yaml` with a reason, never silenced inline.
 - A 0.x package joins the 0.x-minor allowlist in `renovate.json5` only with the
   test that would catch its breaking minor named beside it. Majors are never
@@ -173,9 +173,9 @@ unreviewed. Keep that in mind when touching CI:
 - `release-due.yml` keeps a "Release due" issue open while the released image
   lacks something `main` has: at once for a fixed vulnerability rated high or
   critical (or not rated, in a locked Python package), and after 30 days for any
-  other change to the locked packages or the base image's tag, or for entries
+  other change to the locked packages or the base image, or for entries
   waiting under `## Unreleased`. Lesser fixes that a rebuild brings in (Alpine
-  packages, a Python patch release) don't count. It runs on Mondays and after
+  packages) don't count. It runs on Mondays and after
   each release; the check lives in
   [xiphux/workflows](https://github.com/xiphux/workflows).
 - A new runtime dependency with a native extension should get real work in

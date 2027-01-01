@@ -13,7 +13,8 @@
 #      the OpenAI passthrough against stub_upstream.py over a real network:
 #      a JSON completion, a stream forwarded as it arrives, and an unreachable
 #      upstream answered with a 502 envelope
-#   4. the server logged no traceback while doing all of the above
+#   4. Docker's own health check passes, on a port other than the default
+#   5. the server logged no traceback while doing all of the above
 #
 # With --imports-only, only step 3's import and native-extension checks run,
 # in a throwaway container with no server. CI uses that for the arm64 image,
@@ -107,7 +108,8 @@ done
 docker exec "$upstream" python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:9000/v1/models', timeout=2)"
 
 docker run -d --name "$name" --network "$network" \
-	-p "127.0.0.1:$port:8080" \
+	-p "127.0.0.1:$port:9090" \
+	-e BRIDGE_PORT=9090 \
 	-e BRIDGE_API_KEY="$key" \
 	-e BRIDGE_CONFIG_PATH=/smoke-config/config.toml \
 	-v "$work:/smoke-config:ro" \
@@ -141,6 +143,18 @@ fi
 
 echo "--- smoke.py inside the container"
 docker exec -w /smoke "$name" python smoke.py
+
+echo "--- health check"
+# The first check after the start period can be a whole 30-second interval away.
+for _ in $(seq 1 40); do
+	health=$(docker inspect -f '{{.State.Health.Status}}' "$name")
+	[ "$health" = starting ] || break
+	sleep 1
+done
+if [ "$health" != healthy ]; then
+	echo "::error::the container's health check says $health"
+	exit 1
+fi
 
 echo "--- server log"
 if docker logs "$name" 2>&1 | grep -q 'Traceback'; then

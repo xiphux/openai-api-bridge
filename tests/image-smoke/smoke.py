@@ -30,7 +30,7 @@ import os
 import pkgutil
 import sys
 
-BASE_URL = "http://127.0.0.1:8080"
+BASE_URL = f"http://127.0.0.1:{os.environ.get('BRIDGE_PORT', '8080')}"
 
 
 def check_every_module_imports() -> None:

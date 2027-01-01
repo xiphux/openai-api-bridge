@@ -431,10 +431,6 @@ Tag conventions published by the workflow:
 | `main`             | every push to `main` | bleeding edge / dev integration |
 | `sha-abc1234`      | every build | rollback / audit |
 
-Dependabot's auto-merges land on `main` with the workflow token, which starts
-no workflows, so the `main` image tag doesn't pick them up until the next
-ordinary push republishes it.
-
 State (SQLite + cached files) lives in the named volume `bridge-state`.
 
 ## systemd (Arch / CachyOS / any Linux with systemd ≥ 253)
@@ -710,10 +706,11 @@ separate `fal`-scoped commits for what a user experienced as one new backend.
 `scripts/draft_changelog.py` still prints that grouping, as
 scaffolding to condense by hand — never the entry itself.
 
-Renovate proposes GitHub Actions, `uv` and pre-commit hook updates, each release
+Renovate proposes GitHub Actions, `uv`, pre-commit hook and base image updates, each release
 held back three days for a patch and a week otherwise, and merges a PR once CI
 is green if every update in it is a patch, a minor outside 0.x, or a 0.x minor
-of an allowlisted package whose breakage a test would catch. A PR that falls
+of an allowlisted package whose breakage a test would catch. A rebuilt base
+image counts as a patch; a new Python version waits for review. A PR that falls
 behind `main` is rebased and re-checked before it lands. Everything else stays
 open for review. `renovate.json5` has the allowlist's reasons, and the shared
 presets it extends ([xiphux/renovate-config](https://github.com/xiphux/renovate-config))

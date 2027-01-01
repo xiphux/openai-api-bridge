@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.29
+# syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # Multi-stage build using uv. Builder installs deps + the package into a
 # venv; runtime copies the venv into a fresh image. Both stages run on
@@ -7,12 +7,14 @@
 # watchfiles) ships a musllinux wheel, so `uv sync` pulls pre-built
 # wheels and never has to compile from source.
 
-FROM python:3.15-alpine AS builder
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS builder
 
 # uv ships as a statically-linked musl binary in the scratch image, so
 # the same artifact runs on alpine just as it would on glibc — no need
-# to switch to an alpine-tagged uv image.
-COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /uvx /bin/
+# to switch to an alpine-tagged uv image. From Docker Hub rather than
+# ghcr.io, which gives Renovate no release dates, and without one it never
+# proposes an update that has to wait out a cooldown.
+COPY --from=astral/uv:0.11@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 /uv /uvx /bin/
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -35,7 +37,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
 
-FROM python:3.15-alpine AS runtime
+FROM python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS runtime
 
 # sqlite CLI for ad-hoc inspection of the state.db (file metadata, job
 # tracking, eviction queue). ~1.5 MB and doesn't run unless invoked —
@@ -70,14 +72,15 @@ ENV PATH="/app/.venv/bin:$PATH" \
 RUN mkdir -p /var/lib/openai-api-bridge \
  && chown -R bridge:bridge /var/lib/openai-api-bridge
 
-USER bridge
+# By number, so that Kubernetes can tell it is not root (runAsNonRoot).
+USER 10001:10001
 WORKDIR /app
 EXPOSE 8080
 
-# Built-in healthcheck so docker compose / Kubernetes get it for free.
+# Built-in healthcheck so docker compose gets it for free (Kubernetes ignores it).
 # Uses a raw Python socket — no curl/wget needed in the slim image and no
 # API key to leak. Matches the compose-file healthcheck that used to live here.
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=5s \
-  CMD ["python", "-c", "import socket,sys; s=socket.socket(); s.settimeout(2); s.connect(('127.0.0.1',8080)); s.close(); sys.exit(0)"]
+  CMD ["python", "-c", "import os,socket,sys; s=socket.socket(); s.settimeout(2); s.connect(('127.0.0.1',int(os.environ['BRIDGE_PORT']))); s.close(); sys.exit(0)"]
 
 CMD ["openai-api-bridge"]
