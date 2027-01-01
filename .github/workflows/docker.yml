@@ -34,6 +34,13 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
+# One run at a time for each branch or tag, so that an older push to main
+# cannot finish last and take `:main`. A run that has started is never
+# cancelled; one still waiting is dropped when a newer one arrives.
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   # Gate everything on the full CI suite. A reusable workflow so the check
   # definitions live in one place; appears as nested jobs in the GitHub UI and
@@ -67,6 +74,19 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Every branch's history, for the check that follows.
+          fetch-depth: 0
+
+      # A tag can be pushed on any commit, and only one that main has reached
+      # should become `:latest`. This catches a mistake, not an attack: the
+      # workflow that runs is the tagged commit's own.
+      - name: The tagged commit is on main
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main; tag a commit main has reached." >&2
+            exit 1
+          fi
 
       # The one check that reads the TAG, and the reason it cannot live in
       # ci.yml: `gate` there takes the pass of the same commit on main, and that

@@ -167,6 +167,22 @@ class TestTagCheckBeforePush:
         assert check < self._find("docker/login-action")[0]
 
 
+def test_only_a_commit_on_main_is_released() -> None:
+    jobs = load("docker.yml")
+    steps: list[dict[str, Any]] = jobs["build-and-push"]["steps"]
+    checkout, ancestry = steps[:2]
+    # Without the whole history, origin/main is missing and nothing passes.
+    assert checkout["with"]["fetch-depth"] == 0
+    assert 'git merge-base --is-ancestor "$GITHUB_SHA" origin/main' in ancestry["run"]
+    assert ancestry["if"] == "startsWith(github.ref, 'refs/tags/v')"
+    assert "continue-on-error" not in ancestry
+
+
+def test_a_publish_that_has_started_is_never_cancelled() -> None:
+    concurrency = yaml.safe_load((WORKFLOWS / "docker.yml").read_text())["concurrency"]
+    assert concurrency == {"group": "docker-${{ github.ref }}", "cancel-in-progress": False}
+
+
 def test_the_image_is_tagged_only_once_it_has_been_tested() -> None:
     """A tag is what people pull, so none may point at an untested image."""
     jobs: dict[str, Any] = yaml.safe_load((WORKFLOWS / "docker.yml").read_text())["jobs"]
