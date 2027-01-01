@@ -172,7 +172,11 @@ jobs:
       # --cov applies [tool.coverage] from pyproject.toml, including the
       # branch-coverage floor (fail_under), which fails this step on its own.
       - name: pytest
-        run: uv run --frozen pytest -v --cov
+        run: uv run --frozen pytest -v --cov --junitxml="$RUNNER_TEMP/tests.xml"
+
+      # A pytest update that found fewer files would pass, and be merged.
+      - name: Check every test file ran
+        run: uv run --frozen python scripts/check_tests_ran.py "$RUNNER_TEMP/tests.xml"
 
   # The checks that need no `uv sync`, in one job: the dependency audit,
   # workflow + Dockerfile lint, the changelog's structure and the secret scan.

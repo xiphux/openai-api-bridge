@@ -167,6 +167,18 @@ class TestTagCheckBeforePush:
         assert check < self._find("docker/login-action")[0]
 
 
+def test_every_test_file_is_proven_to_have_run() -> None:
+    job = next(
+        job
+        for job in load("ci.yml").values()
+        if any("pytest -v" in step.get("run", "") for step in job.get("steps", []))
+    )
+    runs = [step.get("run", "") for step in job["steps"]]
+    pytest_step = next(i for i, run in enumerate(runs) if "pytest -v" in run)
+    assert '--junitxml="$RUNNER_TEMP/tests.xml"' in runs[pytest_step]
+    assert 'check_tests_ran.py "$RUNNER_TEMP/tests.xml"' in runs[pytest_step + 1]
+
+
 def test_only_a_commit_on_main_is_released() -> None:
     jobs = load("docker.yml")
     steps: list[dict[str, Any]] = jobs["build-and-push"]["steps"]
