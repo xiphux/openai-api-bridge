@@ -157,7 +157,7 @@ if [ "$health" != healthy ]; then
 fi
 
 echo "--- server log"
-if docker logs "$name" 2>&1 | grep -q 'Traceback'; then
+if grep -q 'Traceback' <<<"$(docker logs "$name" 2>&1)"; then
 	echo "::error::the server logged a traceback"
 	exit 1
 fi
